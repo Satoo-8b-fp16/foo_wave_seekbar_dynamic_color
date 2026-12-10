@@ -1,0 +1,55 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: microsoft/setup-msbuild@v3
+
+      # The projects expect these two folders next to foobar2000/.
+      - name: Fetch Boost and D3DX9 headers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget install boost -Version 1.67.0.0 -OutputDirectory deps
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          nuget install Microsoft.DXSDK.D3DX -Version 9.29.952.8 -OutputDirectory deps
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          $boost = Resolve-Path deps\boost.1.67.0.0\lib\native\include
+          New-Item -ItemType Junction -Path boost_1_67_0 -Target $boost | Out-Null
+
+          $dx = Resolve-Path deps\Microsoft.DXSDK.D3DX.9.29.952.8\build\native
+          New-Item -ItemType Directory -Path dxsdk-10.02\lib\x86 | Out-Null
+          Copy-Item "$dx\include" dxsdk-10.02\include -Recurse
+          Copy-Item "$dx\release\lib\x86\*.lib" dxsdk-10.02\lib\x86
+
+      # The projects still name the VS 2017 XP toolset, so override it.
+      - name: Build (Release, Win32)
+        run: >
+          msbuild foobar2000\foobar2000.sln /m
+          /p:Configuration=Release
+          /p:Platform=Win32
+          /p:PlatformToolset=v143
+          /p:WindowsTargetPlatformVersion=10.0
+
+      - name: Package .fb2k-component
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Compress-Archive -Path foobar2000\portable\user-components\foo_wave_seekbar\foo_wave_seekbar.dll -DestinationPath dist\foo_wave_seekbar.zip
+          Rename-Item dist\foo_wave_seekbar.zip foo_wave_seekbar.fb2k-component
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: foo_wave_seekbar
+          path: dist/foo_wave_seekbar.fb2k-component
+          if-no-files-found: error
