@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <iterator>
+#include <vector>
+
 template <typename T>
 inline std::vector<T> expand_flags(T map)
 {
